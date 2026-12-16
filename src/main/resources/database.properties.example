@@ -1,0 +1,4 @@
+# Copy this file to database.properties and update values for your local XAMPP MySQL.
+db.url=jdbc:mysql://localhost:3306/scholarshipsync?useSSL=false&serverTimezone=UTC
+db.username=root
+db.password=

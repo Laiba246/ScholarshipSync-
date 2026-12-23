@@ -29,12 +29,15 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.io.File;
+import java.io.IOException;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class SubmitApplicationPanel extends ScreenPanel {
 
@@ -61,6 +64,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
     private String lastUserId = "";
 
     public SubmitApplicationPanel(Navigator nav, StudentController facade) {
+
         super(nav, "Submit Application",
                 "Fill in the form and attach your documents", true);
 
@@ -71,6 +75,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
         Theme.lock(programField);
 
         FormPanel form = new FormPanel(130);
+
         form.addRow("Registration No.", regField);
         form.addRow("Full Name", nameField);
         form.addRow("Program", programField);
@@ -87,6 +92,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
 
         JPanel criteriaBox = new JPanel(new BorderLayout(0, 6));
         criteriaBox.setOpaque(false);
+
         criteriaBox.add(Theme.label("Eligibility criteria"), BorderLayout.NORTH);
 
         criteriaText.setFont(Theme.SMALL_FONT);
@@ -99,13 +105,16 @@ public class SubmitApplicationPanel extends ScreenPanel {
         documents.setOpaque(false);
 
         for (String type : EligibilityCriteria.ALL_DOCUMENTS) {
+
             DocumentRow row = new DocumentRow(type);
+
             documentRows.add(row);
             documents.add(row.panel);
         }
 
         JPanel docWrap = new JPanel(new BorderLayout(0, 6));
         docWrap.setOpaque(false);
+
         docWrap.add(Theme.label(
                 "Documents (PDF, JPG or PNG, max 2 MB each)"),
                 BorderLayout.NORTH);
@@ -115,6 +124,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
         docTop.add(documents, BorderLayout.NORTH);
 
         docWrap.add(docTop, BorderLayout.CENTER);
+
         rightContent.add(docWrap, BorderLayout.CENTER);
         rightContent.add(autoSaveLabel, BorderLayout.SOUTH);
 
@@ -132,6 +142,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
 
         clear.addActionListener(e -> clearForm());
         submit.addActionListener(e -> submit());
+
         scholarshipBox.addActionListener(e -> updateRequirements());
 
         new Timer(10000, e -> {
@@ -236,6 +247,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
                 + s.getCriteria().describe());
 
         for (DocumentRow row : documentRows) {
+
             row.setRequired(
                     s.getCriteria().getDocuments().contains(row.type));
         }
@@ -298,6 +310,40 @@ public class SubmitApplicationPanel extends ScreenPanel {
         autoSaveLabel.setText("Your saved progress was restored.");
     }
 
+    // Checks whether two document fields contain the same selected file.
+    private boolean hasDuplicateDocuments() {
+
+        Set<String> selectedFiles = new HashSet<>();
+
+        for (DocumentRow row : documentRows) {
+
+            if (row.file == null) {
+                continue;
+            }
+
+            try {
+
+                String filePath = row.file.getCanonicalPath();
+
+                if (!selectedFiles.add(filePath)) {
+
+                    error("The same file cannot be uploaded for multiple documents. "
+                            + "Please select a different file for each document.");
+
+                    return true;
+                }
+
+            } catch (IOException ex) {
+
+                error("Unable to verify the selected document. Please select it again.");
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void submit() {
 
         User me = facade.getCurrentUser();
@@ -323,15 +369,15 @@ public class SubmitApplicationPanel extends ScreenPanel {
 
         Double cgpa = Validator.parseNumber(cgpaField.getText());
 
-        if (cgpa == null || cgpa > 4.0) {
+        if (cgpa == null || cgpa > 4.0 || cgpa < 0.0) {
             error("CGPA must be a number between 0.00 and 4.00.");
             return;
         }
 
         Double income = Validator.parseNumber(incomeField.getText());
 
-        if (income == null) {
-            error("Family income must be a valid amount, e.g. 45000.");
+        if (income == null || income < 0.0) {
+            error("Family income must be a valid non-negative amount, e.g. 45000.");
             return;
         }
 
@@ -340,6 +386,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
             return;
         }
 
+        // Check that every required document has been attached.
         for (DocumentRow row : documentRows) {
 
             if (s.getCriteria().getDocuments().contains(row.type)
@@ -349,6 +396,11 @@ public class SubmitApplicationPanel extends ScreenPanel {
                         + row.type + ".");
                 return;
             }
+        }
+
+        // Prevent the same file from being submitted more than once.
+        if (hasDuplicateDocuments()) {
+            return;
         }
 
         Application app = new Application();
@@ -364,7 +416,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
         app.setContact(contactField.getText().trim());
         app.setStatement(statementArea.getText().trim());
 
-        // Save document name, selected file path and pending status.
+        // Add selected documents to the application.
         for (DocumentRow row : documentRows) {
 
             if (row.file != null) {
@@ -483,6 +535,7 @@ public class SubmitApplicationPanel extends ScreenPanel {
             if (chooser.showOpenDialog(
                     SubmitApplicationPanel.this)
                     != JFileChooser.APPROVE_OPTION) {
+
                 return;
             }
 
@@ -491,6 +544,29 @@ public class SubmitApplicationPanel extends ScreenPanel {
             if (chosen.length() > MAX_FILE_SIZE) {
 
                 error("This file is larger than 2 MB. Please choose a smaller file.");
+                return;
+            }
+
+            // Check against files already selected in other document fields.
+            try {
+
+                String chosenPath = chosen.getCanonicalPath();
+
+                for (DocumentRow row : documentRows) {
+
+                    if (row != this && row.file != null
+                            && row.file.getCanonicalPath().equals(chosenPath)) {
+
+                        error("You have already selected this file for "
+                                + row.type + ". Please choose a different file.");
+
+                        return;
+                    }
+                }
+
+            } catch (IOException ex) {
+
+                error("Unable to verify this file. Please select it again.");
                 return;
             }
 
